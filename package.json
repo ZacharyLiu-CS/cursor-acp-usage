@@ -1,0 +1,32 @@
+{
+  "name": "cursor-acp-usage",
+  "version": "0.1.0",
+  "description": "ACP proxy that adds context usage reporting to Cursor's official agent in Zed",
+  "type": "module",
+  "bin": {
+    "cursor-acp-usage": "./bin/cursor-acp-usage.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "keywords": [
+    "acp",
+    "cursor",
+    "zed",
+    "agent-client-protocol"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZacharyLiu-CS/cursor-acp-usage.git"
+  }
+}

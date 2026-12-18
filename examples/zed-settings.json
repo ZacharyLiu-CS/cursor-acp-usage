@@ -1,0 +1,10 @@
+{
+  "agent_servers": {
+    "cursor-usage": {
+      "type": "custom",
+      "command": "cursor-acp-usage",
+      "args": [],
+      "env": {}
+    }
+  }
+}
