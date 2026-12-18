@@ -92,12 +92,15 @@ const modes = {
   currentModeId: 'agent',
   availableModes: [{ id: 'agent', name: 'Agent' }],
 };
+let lastInitializeParams = null;
+const pendingPrompts = new Map();
 
 function handle(message) {
   if (typeof message.method !== 'string') return;
 
   switch (message.method) {
     case 'initialize':
+      lastInitializeParams = message.params;
       respond(message.id, {
         protocolVersion: 1,
         agentCapabilities: { loadSession: true },
@@ -123,10 +126,27 @@ function handle(message) {
     case 'session/prompt': {
       const sessionId = message.params.sessionId;
       writeUsage(sessionId, 150, 1000);
-      setTimeout(() => {
-        writeUsage(sessionId, 250, 1000);
-        respond(message.id, { stopReason: 'end_turn' });
-      }, 200);
+      pendingPrompts.set(message.id, { id: message.id, sessionId });
+      return;
+    }
+
+    case 'fake/complete': {
+      const pending = pendingPrompts.values().next().value;
+      if (!pending) {
+        if (message.id !== undefined) respond(message.id, { ok: false });
+        return;
+      }
+      pendingPrompts.delete(pending.id);
+      writeUsage(pending.sessionId, 250, 1000);
+      respond(pending.id, { stopReason: 'end_turn' });
+      if (message.id !== undefined) respond(message.id, { ok: true });
+      return;
+    }
+
+    case 'fake/probe': {
+      respond(message.id, {
+        capabilities: lastInitializeParams?.clientCapabilities ?? null,
+      });
       return;
     }
 

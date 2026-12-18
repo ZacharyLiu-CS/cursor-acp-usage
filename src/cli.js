@@ -21,6 +21,8 @@ Environment:
   CURSOR_AGENT_BIN             Override the Cursor CLI binary (default: auto-detect)
   CURSOR_ACP_USAGE_POLL_MS     Override the poll interval
   CURSOR_ACP_USAGE_DEBUG       Set to 1/true to enable debug logs
+  CURSOR_ACP_USAGE_PARAMETERIZED_PICKER
+                               auto (default), 1/always, or 0/never
   CURSOR_CONFIG_DIR            Cursor config directory (store location)
   XDG_CONFIG_HOME              Fallback config root used by Cursor
 
@@ -46,6 +48,15 @@ function parsePollMs(raw, fallback) {
   return Math.floor(value);
 }
 
+function parseParameterizedPicker(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return 'auto';
+  const value = String(raw).trim().toLowerCase();
+  if (value === 'auto') return 'auto';
+  if (['1', 'true', 'yes', 'on', 'always'].includes(value)) return 'always';
+  if (['0', 'false', 'no', 'off', 'never'].includes(value)) return 'never';
+  throw new Error(`Invalid CURSOR_ACP_USAGE_PARAMETERIZED_PICKER: ${raw}`);
+}
+
 function readVersion() {
   const pkg = JSON.parse(
     readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -67,6 +78,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     extraArgs: [],
     pollMs: parsePollMs(env.CURSOR_ACP_USAGE_POLL_MS, 500),
     debug: isTruthy(env.CURSOR_ACP_USAGE_DEBUG),
+    parameterizedModelPicker: parseParameterizedPicker(
+      env.CURSOR_ACP_USAGE_PARAMETERIZED_PICKER,
+    ),
   };
 
   for (let i = 0; i < argv.length; i += 1) {

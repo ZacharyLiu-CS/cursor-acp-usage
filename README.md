@@ -230,6 +230,58 @@ macOS/Linux 桌面环境启动的 Zed 往往不会加载 shell 的 `PATH`。如�
 
 先执行 `which node` 确认绝对路径。使用手动安装的 Cursor CLI 时，如果 `PATH` 里找不到 `agent` / `cursor-agent`，可以在 `env` 里显式设置 `CURSOR_AGENT_BIN`。
 
+## 修改上下文长度（256K / 500K）与模型参数
+
+Zed 只会对内置 agent ID `cursor` 发送 `clientCapabilities._meta.parameterizedModelPicker = true`，对自定义的 `cursor-usage` 不会发送。Cursor ACP 收不到这个能力时会退回 `variants` 模式：模型列表里只显示一个预选好的 variant，看不到 `Context`、`Effort`、`Fast` 这些参数。
+
+本代理会在 Zed 发来的 `initialize` 请求中自动补上：
+
+```json
+{
+  "clientCapabilities": {
+    "_meta": {
+      "parameterizedModelPicker": true
+    }
+  }
+}
+```
+
+原有 `clientCapabilities` 和 `_meta` 字段会保留；如果客户端已经显式设置了 `parameterizedModelPicker`，则尊重原值。这样 Cursor ACP 会返回完整的参数化配置项，Zed 的模型选择器里就能看到：
+
+- `Model`
+- `Context`（Grok 4.7 可选 `256K` / `500K`）
+- `Effort`（Low / Medium / High / Extra High）
+- `Fast`（Off / Fast）
+
+操作步骤：
+
+1. 更新 `cursor-acp-usage`，然后重启 Zed 或重新打开 `cursor-usage` 线程，让代理重新执行 `initialize`；
+2. 在 Agent Panel 的模型选择器里选择 `Grok 4.7`；
+3. 在 `Context` 中选择 `256K` 或 `500K`，`Effort` 和 `Fast` 同理。
+
+选择结果会保存在 `~/.cursor/cli-config.json` 的 `selectedModel.parameters` 中；旧的 `~/.cursor/acp-config.json` variant 选择会在首次参数化会话时自动迁移。
+
+如果需要调整注入行为，可以在 Zed 的 `env` 中设置：
+
+```json
+{
+  "agent_servers": {
+    "cursor-usage": {
+      "type": "custom",
+      "command": "cursor-acp-usage",
+      "args": [],
+      "env": {
+        "CURSOR_ACP_USAGE_PARAMETERIZED_PICKER": "auto"
+      }
+    }
+  }
+}
+```
+
+- `auto`（默认）：只在 `clientInfo.name` 为 `zed` 时注入；
+- `1` / `always`：对所有客户端注入；
+- `0` / `never`：关闭注入。
+
 ## Cursor 二进制查找顺序
 
 代理按以下顺序寻找 Cursor 官方二进制：
@@ -311,6 +363,7 @@ ls -d "$HOME/Library/Application Support/Zed/external_agents/registry/cursor"/v_
 | `--cursor-bin <path>` | `CURSOR_AGENT_BIN` | 自动发现 | 强制指定 Cursor CLI 二进制 |
 | `--poll-ms <ms>` | `CURSOR_ACP_USAGE_POLL_MS` | `500` | prompt 执行期间的轮询间隔；`0` 关闭轮询，只在轮次结束后更新 |
 | `--debug` | `CURSOR_ACP_USAGE_DEBUG=1` | 关闭 | 向 stderr 输出诊断日志 |
+| - | `CURSOR_ACP_USAGE_PARAMETERIZED_PICKER` | `auto` | 是否向 Cursor ACP 注入参数化模型选择能力：`auto`、`1`/`always`、`0`/`never` |
 | `-- <args>` | - | - | 追加透传给 `agent acp` 的参数 |
 | `-h` / `--help` | - | - | 显示帮助 |
 | `-v` / `--version` | - | - | 显示版本 |
@@ -339,6 +392,10 @@ ls -d "$HOME/Library/Application Support/Zed/external_agents/registry/cursor"/v_
 
 Zed Registry 条目只支持 `env`、`default_mode`、`default_config_options` 等设置，不能修改 `command` / `args`。因此必须新增一个 `type: "custom"` 的 `cursor-usage` 条目去启动代理。
 
+**之前能改 Grok 4.7 的 256K / 500K，现在模型菜单里看不到了？**
+
+因为 Zed 只给内置 `cursor` agent 发送 `parameterizedModelPicker` 能力，自定义的 `cursor-usage` 不会收到。更新到最新 `cursor-acp-usage` 并重启 Zed/线程后，代理会自动补上这个能力，`Context`（256K / 500K）、`Effort`、`Fast` 会重新出现在模型选择器里。如果仍然看不到，可以在 `env` 里设置 `CURSOR_ACP_USAGE_PARAMETERIZED_PICKER=1` 后重试。
+
 **看不到上下文用量**
 
 1. 打开 `CURSOR_ACP_USAGE_DEBUG=1`，确认日志里找到了 Cursor 二进制；
@@ -357,7 +414,7 @@ Zed Registry 条目只支持 `env`、`default_mode`、`default_config_options` �
 
 **会不会影响会话恢复或工具权限？**
 
-代理透明转发原始 ACP 消息，只额外追加 `session/update`（`usage_update`）通知。`session/new`、`session/load`、`session/prompt`、权限请求、终端和文件系统调用都原样透传。
+代理透传原始 ACP 消息，额外只做两件事：在 Zed 的 `initialize` 请求中补充 `parameterizedModelPicker` 能力（保留已有字段），以及在轮次中追加 `session/update`（`usage_update`）通知。`session/new`、`session/load`、`session/prompt`、权限请求、终端和文件系统调用都原样透传。
 
 ## 已知限制
 

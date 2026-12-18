@@ -128,6 +128,13 @@ test('proxy relays ACP and injects usage_update during and after a prompt', asyn
     );
     assert.equal(interimUsage.params.update.size, 1000);
 
+    proxy.send({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'fake/complete',
+      params: {},
+    });
+
     const promptResponse = await proxy.waitFor((message) => message.id === 3);
     assert.equal(promptResponse.result.stopReason, 'end_turn');
 
@@ -172,6 +179,19 @@ test('proxy reports usage after session/load even though the response has no ses
       method: 'session/prompt',
       params: { sessionId: SESSION_ID, prompt: [{ type: 'text', text: 'hi' }] },
     });
+    await first.waitFor(
+      (message) =>
+        message.method === 'session/update' &&
+        message.params?.sessionId === SESSION_ID &&
+        message.params?.update?.sessionUpdate === 'usage_update' &&
+        message.params?.update?.used === 150,
+    );
+    first.send({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'fake/complete',
+      params: {},
+    });
     await first.waitFor((message) => message.id === 3);
   } finally {
     await stopProxy(first);
@@ -205,6 +225,39 @@ test('proxy reports usage after session/load even though the response has no ses
     );
   } finally {
     await stopProxy(second);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proxy injects parameterizedModelPicker for Zed initialize', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-acp-usage-picker-'));
+  const proxy = startProxy(dir);
+
+  try {
+    proxy.send({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: 1,
+        clientCapabilities: { _meta: { terminal_output: true } },
+        clientInfo: { name: 'zed', version: '1.0.0' },
+      },
+    });
+    await proxy.waitFor((message) => message.id === 1);
+
+    proxy.send({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'fake/probe',
+      params: {},
+    });
+    const probe = await proxy.waitFor((message) => message.id === 2);
+
+    assert.equal(probe.result.capabilities._meta.parameterizedModelPicker, true);
+    assert.equal(probe.result.capabilities._meta.terminal_output, true);
+  } finally {
+    await stopProxy(proxy);
     rmSync(dir, { recursive: true, force: true });
   }
 });

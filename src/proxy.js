@@ -10,6 +10,80 @@ const LOAD_METHODS = new Set([
   'session/fork',
   'unstable_forkSession',
 ]);
+const PARAMETERIZED_MODEL_PICKER_META_KEY = 'parameterizedModelPicker';
+
+function normalizeParameterizedModelPickerMode(mode) {
+  if (mode === true) return 'always';
+  if (mode === false) return 'never';
+
+  const value = String(mode ?? 'auto')
+    .trim()
+    .toLowerCase();
+  if (['always', 'true', '1', 'yes', 'on'].includes(value)) return 'always';
+  if (['never', 'false', '0', 'no', 'off'].includes(value)) return 'never';
+  return 'auto';
+}
+
+/**
+ * Cursor ACP hides per-model parameters (context, effort, fast, ...) unless the
+ * client advertises `_meta.parameterizedModelPicker = true`. Zed only sends
+ * that capability for the built-in agent id `cursor`, not for custom agents
+ * such as `cursor-usage`, so add it on behalf of Zed when it is missing.
+ *
+ * @param {unknown} message
+ * @param {'auto' | 'always' | 'never' | boolean} [mode]
+ * @returns {unknown}
+ */
+export function injectParameterizedModelPicker(message, mode = 'auto') {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) return message;
+  if (message.method !== 'initialize') return message;
+
+  const pickerMode = normalizeParameterizedModelPickerMode(mode);
+  if (pickerMode === 'never') return message;
+
+  const params = message.params;
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return message;
+
+  const capabilities =
+    params.clientCapabilities &&
+    typeof params.clientCapabilities === 'object' &&
+    !Array.isArray(params.clientCapabilities)
+      ? params.clientCapabilities
+      : {};
+  const meta =
+    capabilities._meta &&
+    typeof capabilities._meta === 'object' &&
+    !Array.isArray(capabilities._meta)
+      ? capabilities._meta
+      : {};
+
+  // Respect an explicit value from the client, whether true or false.
+  if (Object.prototype.hasOwnProperty.call(meta, PARAMETERIZED_MODEL_PICKER_META_KEY)) {
+    return message;
+  }
+
+  if (pickerMode === 'auto') {
+    const clientName =
+      typeof params.clientInfo?.name === 'string'
+        ? params.clientInfo.name.trim().toLowerCase()
+        : '';
+    if (clientName !== 'zed') return message;
+  }
+
+  return {
+    ...message,
+    params: {
+      ...params,
+      clientCapabilities: {
+        ...capabilities,
+        _meta: {
+          ...meta,
+          [PARAMETERIZED_MODEL_PICKER_META_KEY]: true,
+        },
+      },
+    },
+  };
+}
 
 function createLineReader(onLine) {
   const decoder = new StringDecoder('utf8');
@@ -95,6 +169,7 @@ export function buildSpawnSpec(
  *   errorOutput?: NodeJS.WritableStream,
  *   spawnFn?: typeof spawn,
  *   platform?: NodeJS.Platform,
+ *   parameterizedModelPicker?: 'auto' | 'always' | 'never' | boolean,
  * }} [options]
  */
 export function startProxy({
@@ -108,6 +183,7 @@ export function startProxy({
   errorOutput = process.stderr,
   spawnFn = spawn,
   platform = process.platform,
+  parameterizedModelPicker = 'auto',
 } = {}) {
   const spawnSpec = buildSpawnSpec(cursorBin, ['acp', ...extraArgs], { env, platform });
   const child = spawnFn(spawnSpec.command, spawnSpec.args, {
@@ -223,7 +299,21 @@ export function startProxy({
       }
     }
 
-    writeAgentRaw(line);
+    let outgoingLine = line;
+    if (
+      message &&
+      typeof message === 'object' &&
+      !Array.isArray(message) &&
+      message.method === 'initialize'
+    ) {
+      const patched = injectParameterizedModelPicker(message, parameterizedModelPicker);
+      if (patched !== message) {
+        outgoingLine = JSON.stringify(patched);
+        log('injected clientCapabilities._meta.parameterizedModelPicker=true into initialize');
+      }
+    }
+
+    writeAgentRaw(outgoingLine);
   }
 
   function handleAgentLine(line) {
