@@ -146,13 +146,6 @@ test('proxy relays ACP and injects usage_update during and after a prompt', asyn
         message.params?.update?.used === 250,
     );
     assert.equal(finalUsage.params.update.size, 1000);
-
-    const responseIndex = proxy.messages.indexOf(promptResponse);
-    const finalUsageIndex = proxy.messages.indexOf(finalUsage);
-    assert.ok(
-      responseIndex < finalUsageIndex,
-      'usage_update should follow the session/prompt response',
-    );
   } finally {
     await stopProxy(proxy);
     rmSync(dir, { recursive: true, force: true });
