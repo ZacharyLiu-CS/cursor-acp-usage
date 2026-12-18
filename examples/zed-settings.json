@@ -1,5 +1,8 @@
 {
   "agent_servers": {
+    "cursor": {
+      "type": "registry"
+    },
     "cursor-usage": {
       "type": "custom",
       "command": "cursor-acp-usage",

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { discoverCursorBinary } from './cursor-binary.js';
 import { startProxy } from './proxy.js';
 
 const HELP = `cursor-acp-usage
@@ -10,18 +11,24 @@ Usage:
   cursor-acp-usage [options] [-- <extra cursor-agent args>]
 
 Options:
-  --cursor-bin <path>   Cursor CLI binary (default: $CURSOR_AGENT_BIN or cursor-agent)
+  --cursor-bin <path>   Cursor CLI binary (default: auto-detect)
   --poll-ms <ms>        Poll interval while a prompt runs, 0 disables polling (default: 500)
   --debug               Write diagnostic logs to stderr
   -h, --help            Show this help
   -v, --version         Show version
 
 Environment:
-  CURSOR_AGENT_BIN             Override the Cursor CLI binary
+  CURSOR_AGENT_BIN             Override the Cursor CLI binary (default: auto-detect)
   CURSOR_ACP_USAGE_POLL_MS     Override the poll interval
   CURSOR_ACP_USAGE_DEBUG       Set to 1/true to enable debug logs
   CURSOR_CONFIG_DIR            Cursor config directory (store location)
   XDG_CONFIG_HOME              Fallback config root used by Cursor
+
+Auto-detection order:
+  1. CURSOR_AGENT_BIN / --cursor-bin
+  2. cursor-agent on PATH
+  3. ~/.local/bin/cursor-agent
+  4. newest Cursor binary downloaded by Zed's ACP Registry
 `;
 
 function isTruthy(value) {
@@ -54,7 +61,7 @@ function takeValue(argv, index, flag) {
 
 export function main(argv = process.argv.slice(2), env = process.env) {
   const options = {
-    cursorBin: env.CURSOR_AGENT_BIN?.trim() || 'cursor-agent',
+    cursorBin: null,
     extraArgs: [],
     pollMs: parsePollMs(env.CURSOR_ACP_USAGE_POLL_MS, 500),
     debug: isTruthy(env.CURSOR_ACP_USAGE_DEBUG),
@@ -80,12 +87,16 @@ export function main(argv = process.argv.slice(2), env = process.env) {
       continue;
     }
     if (arg === '--cursor-bin') {
-      options.cursorBin = takeValue(argv, i, '--cursor-bin');
+      const value = takeValue(argv, i, '--cursor-bin');
+      if (!value.trim()) throw new Error('Cursor CLI binary must not be empty');
+      options.cursorBin = value;
       i += 1;
       continue;
     }
     if (arg.startsWith('--cursor-bin=')) {
-      options.cursorBin = arg.slice('--cursor-bin='.length);
+      const value = arg.slice('--cursor-bin='.length);
+      if (!value.trim()) throw new Error('Cursor CLI binary must not be empty');
+      options.cursorBin = value;
       continue;
     }
     if (arg === '--poll-ms') {
@@ -101,8 +112,28 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     throw new Error(`Unknown option: ${arg}`);
   }
 
+  let cursorSource = '--cursor-bin';
   if (!options.cursorBin) {
-    throw new Error('Cursor CLI binary must not be empty');
+    const discovered = discoverCursorBinary({ env });
+    if (!discovered) {
+      throw new Error(
+        [
+          'Could not find Cursor CLI.',
+          'Use one of:',
+          '  1. Zed: Agent Settings -> External Agents -> Add Agent -> Install from Registry -> Cursor',
+          '  2. Cursor CLI: curl https://cursor.com/install -fsS | bash && cursor-agent login',
+          '  3. Set CURSOR_AGENT_BIN or pass --cursor-bin <path>',
+        ].join('\n'),
+      );
+    }
+    options.cursorBin = discovered.path;
+    cursorSource = discovered.source;
+  }
+
+  if (options.debug) {
+    process.stderr.write(
+      `[cursor-acp-usage] using cursor binary: ${options.cursorBin} (${cursorSource})\n`,
+    );
   }
 
   startProxy({ ...options, env });

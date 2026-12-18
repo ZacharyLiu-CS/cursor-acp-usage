@@ -44,6 +44,42 @@ function requestKey(id) {
   return JSON.stringify(id);
 }
 
+function quoteWindowsArgument(value) {
+  if (value === '') return '""';
+  let escaped = value.replace(/(\\*)"/g, '$1$1\\"');
+  escaped = escaped.replace(/(\\*)$/, '$1$1');
+  return `"${escaped}"`;
+}
+
+/**
+ * On Windows, Node cannot spawn .cmd/.bat files directly, so run them through
+ * cmd.exe the same way cross-spawn does.
+ *
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{ env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform }} [options]
+ * @returns {{ command: string, args: string[], windowsVerbatimArguments: boolean }}
+ */
+export function buildSpawnSpec(
+  command,
+  args,
+  { env = process.env, platform = process.platform } = {},
+) {
+  if (platform === 'win32' && /\.(cmd|bat)$/i.test(command)) {
+    const comspec = env.ComSpec || env.COMSPEC || 'cmd.exe';
+    const commandLine = [quoteWindowsArgument(command), ...args.map(quoteWindowsArgument)].join(
+      ' ',
+    );
+    return {
+      command: comspec,
+      args: ['/d', '/s', '/c', `"${commandLine}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+
+  return { command, args, windowsVerbatimArguments: false };
+}
+
 /**
  * Run a transparent ACP stdio proxy around `cursor-agent acp` and inject
  * `usage_update` notifications read from Cursor's local session store.
@@ -58,6 +94,7 @@ function requestKey(id) {
  *   output?: NodeJS.WritableStream,
  *   errorOutput?: NodeJS.WritableStream,
  *   spawnFn?: typeof spawn,
+ *   platform?: NodeJS.Platform,
  * }} [options]
  */
 export function startProxy({
@@ -70,10 +107,13 @@ export function startProxy({
   output = process.stdout,
   errorOutput = process.stderr,
   spawnFn = spawn,
+  platform = process.platform,
 } = {}) {
-  const child = spawnFn(cursorBin, ['acp', ...extraArgs], {
+  const spawnSpec = buildSpawnSpec(cursorBin, ['acp', ...extraArgs], { env, platform });
+  const child = spawnFn(spawnSpec.command, spawnSpec.args, {
     stdio: ['pipe', 'pipe', 'pipe'],
     env,
+    windowsVerbatimArguments: spawnSpec.windowsVerbatimArguments,
   });
 
   /** @type {Map<string, { blobId: string | null, lastEmitted: string | null, promptCount: number, timer: NodeJS.Timeout | null }>} */
@@ -247,11 +287,51 @@ export function startProxy({
 
   const clientReader = createLineReader(handleClientLine);
   const agentReader = createLineReader(handleAgentLine);
+  let shutdownTimer = null;
+  let forceKillTimer = null;
+
+  function clearShutdownTimers() {
+    if (shutdownTimer) clearTimeout(shutdownTimer);
+    if (forceKillTimer) clearTimeout(forceKillTimer);
+    shutdownTimer = null;
+    forceKillTimer = null;
+  }
+
+  function scheduleTerminate(delayMs, reason) {
+    if (shutdownTimer) return;
+    shutdownTimer = setTimeout(() => {
+      shutdownTimer = null;
+      if (child.exitCode !== null || child.signalCode !== null) return;
+
+      log(`cursor-agent still running ${reason}; sending SIGTERM`);
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // Child may already be gone.
+      }
+
+      if (!forceKillTimer) {
+        forceKillTimer = setTimeout(() => {
+          forceKillTimer = null;
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          log('cursor-agent did not exit after SIGTERM; sending SIGKILL');
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // Child may already be gone.
+          }
+        }, 2000);
+        forceKillTimer.unref?.();
+      }
+    }, delayMs);
+    shutdownTimer.unref?.();
+  }
 
   input.on('data', (chunk) => clientReader.push(chunk));
   input.on('end', () => {
     clientReader.flush();
     if (!child.stdin.destroyed) child.stdin.end();
+    scheduleTerminate(5000, 'after stdin closed');
   });
   input.on('error', () => {});
 
@@ -272,6 +352,7 @@ export function startProxy({
       if (state.timer) clearInterval(state.timer);
       state.timer = null;
     }
+    clearShutdownTimers();
     input.pause();
     input.removeAllListeners('data');
     input.removeAllListeners('end');
@@ -284,6 +365,19 @@ export function startProxy({
       child.kill(signal);
     } catch {
       // Child may already be gone.
+    }
+    if (!forceKillTimer) {
+      forceKillTimer = setTimeout(() => {
+        forceKillTimer = null;
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        log(`cursor-agent did not exit after ${signal}; sending SIGKILL`);
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // Child may already be gone.
+        }
+      }, 5000);
+      forceKillTimer.unref?.();
     }
   };
   process.on('SIGINT', onSignal);

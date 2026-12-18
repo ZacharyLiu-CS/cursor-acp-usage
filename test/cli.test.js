@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -40,4 +42,24 @@ test('missing cursor binary reports a spawn error', () => {
   );
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Failed to start/);
+});
+
+test('no discoverable cursor binary explains how to install Cursor', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-acp-usage-no-binary-'));
+  try {
+    const result = spawnSync(process.execPath, [binPath], {
+      encoding: 'utf8',
+      input: '',
+      env: {
+        PATH: join(dir, 'empty-path'),
+        HOME: join(dir, 'empty-home'),
+        XDG_DATA_HOME: join(dir, 'empty-xdg'),
+      },
+    });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /Could not find Cursor CLI/);
+    assert.match(result.stderr, /External Agents/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
