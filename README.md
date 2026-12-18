@@ -4,7 +4,7 @@
 
 ## 这是什么
 
-Zed 的 External Agent 注册表里，Cursor 使用的是 Cursor 官方实现：`cursor-agent acp`。当前官方 ACP **不会发送 `usage_update`**，`session/prompt` 响应里也没有 usage，所以 Zed 里看不到上下文占用。
+Zed 的 External Agent 注册表里，Cursor 使用的是 Cursor 官方实现：`agent acp`（兼容旧命令名 `cursor-agent acp`）。当前官方 ACP **不会发送 `usage_update`**，`session/prompt` 响应里也没有 usage，所以 Zed 里看不到上下文占用。
 
 Cursor CLI 自己（交互式终端界面）会把上下文用量写进本地会话库：
 
@@ -14,7 +14,7 @@ Cursor CLI 自己（交互式终端界面）会把上下文用量写进本地会
 
 这个项目是一个很薄的 ACP 代理：
 
-1. 启动并透传官方 `cursor-agent acp` 的所有 ACP 消息；
+1. 启动并透传官方 Cursor CLI（`agent acp` / `cursor-agent acp`）的所有 ACP 消息；
 2. 从本机会话库读取 Cursor 自己记录的 `token_details`（`used_tokens` / `max_tokens`）；
 3. 向客户端（Zed）补发标准 ACP `usage_update` 通知。
 
@@ -24,15 +24,15 @@ Cursor CLI 自己（交互式终端界面）会把上下文用量写进本地会
 
 先给结论：**两种方式都可以，而且共用同一套 Cursor 登录态和会话库。**
 
-- **方式 A（推荐）**：继续用 Zed 的 External Agents / ACP Registry 安装 Cursor，不需要手动安装 `cursor-agent`。代理会自动找到 Zed 下载的 Cursor 官方二进制。
-- **方式 B**：手动安装 Cursor CLI，不需要在 Zed 里再装一遍 Cursor External Agent。代理会从 `PATH` 或 `~/.local/bin` 找到 `cursor-agent`。
+- **方式 A（推荐）**：继续用 Zed 的 External Agents / ACP Registry 安装 Cursor，不需要手动安装 `agent` / `cursor-agent`。代理会自动找到 Zed 下载的 Cursor 官方二进制。
+- **方式 B**：手动安装 Cursor CLI，不需要在 Zed 里再装一遍 Cursor External Agent。代理会从 `PATH` 或 `~/.local/bin` 找到 `agent`（主命令）或 `cursor-agent`（兼容旧名）。
 
 无论哪种方式，都需要额外添加一个自定义 agent `cursor-usage`，因为 Zed 的 Registry 条目不能改启动命令（后文解释）。
 
 ### 方式 A：继续使用 Zed 的 External Agents（推荐）
 
 1. 在 Zed 打开命令面板，执行 `zed: acp registry`；或打开 Agent Settings → External Agents → Add Agent → Install from Registry，选择 **Cursor** 并安装。
-2. Zed 会从 Cursor 官方下载二进制到自己的目录，不需要你手动安装 `cursor-agent`：
+2. Zed 会从 Cursor 官方下载二进制到自己的目录，不需要你手动安装 `agent` / `cursor-agent`：
 
 ```text
 # Linux
@@ -49,7 +49,7 @@ Cursor CLI 自己（交互式终端界面）会把上下文用量写进本地会
 
 3. 登录 Cursor。以下任一方式都可以，登录结果都会写入 `~/.cursor`，两边共用：
    - 新建一个官方 `Cursor` 线程，按 Zed 提示完成登录；
-   - 或者在终端执行 `cursor-agent login`（如果你同时有手动安装的 CLI）。
+   - 或者在终端执行 `agent login`（如果你同时有手动安装的 CLI；`cursor-agent login` 是兼容旧名）。
 4. 保留 Registry 里的官方 `Cursor`。它负责下载和更新 Cursor 二进制，也可以作为没有上下文用量显示时的回退。
 5. 按后文 [配置 Zed](#配置-zed) 添加 `cursor-usage` 自定义 agent。代理会自动发现 Zed 下载的 Cursor 二进制，不需要设置 `CURSOR_AGENT_BIN`。
 
@@ -65,11 +65,18 @@ macOS / Linux / WSL：
 
 ```bash
 curl https://cursor.com/install -fsS | bash
-cursor-agent --version
-cursor-agent login
+agent --version
+agent status
+agent login
 ```
 
-默认安装到 `~/.local/bin/cursor-agent`。Windows 可以直接使用上面的方式 A，或按 Cursor 官方文档安装 CLI。
+官方安装脚本当前会安装：
+
+- `~/.local/bin/agent`：主命令
+- `~/.local/bin/cursor-agent`：兼容旧名
+- 两者都指向 `~/.local/share/cursor-agent/versions/<version>/cursor-agent`
+
+如果 `~/.local/bin` 不在 `PATH` 里，按脚本提示把它加入 shell 配置。Windows 可以直接使用上面的方式 A，或按 Cursor 官方文档安装 CLI。
 
 这种方式下不需要安装 Zed Registry 里的 Cursor，直接添加 `cursor-usage` 自定义 agent 即可。如果同时保留了 Registry 里的 Cursor 也没问题，代理会优先使用 `PATH` 上的手动 CLI。
 
@@ -77,7 +84,7 @@ cursor-agent login
 
 | | 方式 A：Zed ACP Registry | 方式 B：手动 CLI |
 |---|---|---|
-| 是否需要手动装 `cursor-agent` | 不需要 | 需要 |
+| 是否需要手动装 Cursor CLI | 不需要 | 需要 |
 | 是否需要保留 Zed 里的 Cursor | 建议保留（下载/更新二进制、回退） | 可选 |
 | 登录态位置 | `~/.cursor` | `~/.cursor` |
 | 代理如何找到二进制 | 自动发现 Zed Registry 目录 | 自动发现 `PATH` 或 `~/.local/bin` |
@@ -88,7 +95,7 @@ cursor-agent login
 ## 工作原理
 
 ```text
-Zed  <-- ACP NDJSON -->  cursor-acp-usage  <-- ACP NDJSON -->  cursor-agent acp
+Zed  <-- ACP NDJSON -->  cursor-acp-usage  <-- ACP NDJSON -->  Cursor CLI (agent acp)
                                 |                                   ^
                                 | 只读                              | 自动定位
                                 v                                   |
@@ -128,7 +135,7 @@ Zed  <-- ACP NDJSON -->  cursor-acp-usage  <-- ACP NDJSON -->  cursor-agent acp
 ## 前置条件
 
 - Node.js **>= 22.5**（使用内置 `node:sqlite`，无原生依赖）
-- Cursor 官方 agent 二选一：Zed External Agents 中安装 Cursor，或手动安装 `cursor-agent` CLI
+- Cursor 官方 agent 二选一：Zed External Agents 中安装 Cursor，或手动安装 Cursor CLI（`agent` / `cursor-agent`）
 - Zed 支持 `usage_update`（1.10+ 已支持，界面会显示上下文环，80% 时告警）
 
 ## 安装 cursor-acp-usage
@@ -221,16 +228,18 @@ macOS/Linux 桌面环境启动的 Zed 往往不会加载 shell 的 `PATH`。如�
 }
 ```
 
-先执行 `which node` 确认绝对路径。使用手动安装的 Cursor CLI 时，如果 `PATH` 里找不到 `cursor-agent`，可以在 `env` 里显式设置 `CURSOR_AGENT_BIN`。
+先执行 `which node` 确认绝对路径。使用手动安装的 Cursor CLI 时，如果 `PATH` 里找不到 `agent` / `cursor-agent`，可以在 `env` 里显式设置 `CURSOR_AGENT_BIN`。
 
 ## Cursor 二进制查找顺序
 
 代理按以下顺序寻找 Cursor 官方二进制：
 
 1. `--cursor-bin <path>` 或环境变量 `CURSOR_AGENT_BIN`
-2. `PATH` 上的 `cursor-agent`（手动 CLI 安装）
-3. `~/.local/bin/cursor-agent`（Cursor 安装脚本默认位置）
-4. Zed ACP Registry 下载的 Cursor 二进制（取最新版本）
+2. `PATH` 上的 `agent`（Cursor CLI 主命令）
+3. `PATH` 上的 `cursor-agent`（兼容旧名）
+4. `~/.local/bin/agent`（Cursor 安装脚本默认位置）
+5. `~/.local/bin/cursor-agent`（兼容旧名）
+6. Zed ACP Registry 下载的 Cursor 二进制（取最新版本）
 
 开启 `--debug` 或 `CURSOR_ACP_USAGE_DEBUG=1` 时，stderr 会打印实际使用的二进制和来源：
 
@@ -258,7 +267,7 @@ ls -d "$HOME/Library/Application Support/Zed/external_agents/registry/cursor"/v_
       "command": "cursor-acp-usage",
       "args": [],
       "env": {
-        "CURSOR_AGENT_BIN": "/absolute/path/to/cursor-agent"
+        "CURSOR_AGENT_BIN": "/absolute/path/to/agent"
       }
     }
   }
@@ -302,7 +311,7 @@ ls -d "$HOME/Library/Application Support/Zed/external_agents/registry/cursor"/v_
 | `--cursor-bin <path>` | `CURSOR_AGENT_BIN` | 自动发现 | 强制指定 Cursor CLI 二进制 |
 | `--poll-ms <ms>` | `CURSOR_ACP_USAGE_POLL_MS` | `500` | prompt 执行期间的轮询间隔；`0` 关闭轮询，只在轮次结束后更新 |
 | `--debug` | `CURSOR_ACP_USAGE_DEBUG=1` | 关闭 | 向 stderr 输出诊断日志 |
-| `-- <args>` | - | - | 追加透传给 `cursor-agent acp` 的参数 |
+| `-- <args>` | - | - | 追加透传给 `agent acp` 的参数 |
 | `-h` / `--help` | - | - | 显示帮助 |
 | `-v` / `--version` | - | - | 显示版本 |
 
@@ -314,17 +323,17 @@ ls -d "$HOME/Library/Application Support/Zed/external_agents/registry/cursor"/v_
 
 ## 常见问题
 
-**我已经在 Zed External Agents 里装了 Cursor，还需要手动安装 `cursor-agent` 吗？**
+**我已经在 Zed External Agents 里装了 Cursor，还需要手动安装 `agent` / `cursor-agent` 吗？**
 
 不需要。代理会自动找到 Zed ACP Registry 下载的 Cursor 官方二进制。只要保证 Registry 里的 Cursor 保持安装，用来下载和更新二进制即可。
 
-**我手动装了 `cursor-agent`，还需要在 Zed 里装 Cursor 吗？**
+**我手动装了 Cursor CLI，还需要在 Zed 里装 Cursor 吗？**
 
-不需要。直接添加 `cursor-usage` 自定义 agent 即可。代理会依次检查 `PATH` 和 `~/.local/bin/cursor-agent`。如果不想用 `cursor-usage` 时也能正常对话，可以再保留官方 Cursor。
+不需要。直接添加 `cursor-usage` 自定义 agent 即可。代理会依次检查 `PATH` 和 `~/.local/bin` 上的 `agent` / `cursor-agent`。如果不想用 `cursor-usage` 时也能正常对话，可以再保留官方 Cursor。
 
 **同时装了两种，代理用哪个？**
 
-默认优先 `PATH` 上的 `cursor-agent`，其次是 `~/.local/bin/cursor-agent`，最后才是 Zed Registry 下载的二进制。可以用 `--debug` 查看实际选择，或用 `CURSOR_AGENT_BIN` 强制指定。
+默认优先 `PATH` 上的 `agent`，其次是 `cursor-agent`，再是 `~/.local/bin/agent` / `~/.local/bin/cursor-agent`，最后才是 Zed Registry 下载的二进制。可以用 `--debug` 查看实际选择，或用 `CURSOR_AGENT_BIN` 强制指定。
 
 **为什么不能把 Registry 的 Cursor 直接换成代理？**
 
@@ -371,7 +380,7 @@ npm test
 - 使用假 ACP agent 的端到端代理测试（`initialize`、`session/new`、`session/prompt`、`session/load`、轮询与最终 `usage_update`）；
 - CLI 参数和错误处理测试。
 
-已在 Node.js 24.6.0、`cursor-agent 2026.12.15-99da7c2`、Zed ACP Registry 安装的 Cursor 上验证。
+已在 Node.js 24.6.0、`agent 2026.12.15-99da7c2`（`cursor-agent` 兼容名）、Zed ACP Registry 安装的 Cursor 上验证。
 
 ## License
 

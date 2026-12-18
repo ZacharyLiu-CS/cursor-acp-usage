@@ -26,9 +26,11 @@ Environment:
 
 Auto-detection order:
   1. CURSOR_AGENT_BIN / --cursor-bin
-  2. cursor-agent on PATH
-  3. ~/.local/bin/cursor-agent
-  4. newest Cursor binary downloaded by Zed's ACP Registry
+  2. agent on PATH (Cursor CLI primary command)
+  3. cursor-agent on PATH (legacy command name)
+  4. ~/.local/bin/agent
+  5. ~/.local/bin/cursor-agent
+  6. newest Cursor binary downloaded by Zed's ACP Registry
 `;
 
 function isTruthy(value) {
@@ -121,7 +123,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
           'Could not find Cursor CLI.',
           'Use one of:',
           '  1. Zed: Agent Settings -> External Agents -> Add Agent -> Install from Registry -> Cursor',
-          '  2. Cursor CLI: curl https://cursor.com/install -fsS | bash && cursor-agent login',
+          '  2. Cursor CLI: curl https://cursor.com/install -fsS | bash && agent login',
           '  3. Set CURSOR_AGENT_BIN or pass --cursor-bin <path>',
         ].join('\n'),
       );

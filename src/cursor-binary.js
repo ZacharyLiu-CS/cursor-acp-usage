@@ -177,9 +177,11 @@ export function findZedRegistryCursor({
  *
  * Precedence:
  *   1. CURSOR_AGENT_BIN
- *   2. cursor-agent on PATH (manual CLI install)
- *   3. ~/.local/bin/cursor-agent (Cursor installer default)
- *   4. newest Cursor binary downloaded by Zed's ACP Registry
+ *   2. agent on PATH (Cursor CLI primary command)
+ *   3. cursor-agent on PATH (legacy command name)
+ *   4. ~/.local/bin/agent (Cursor installer default)
+ *   5. ~/.local/bin/cursor-agent (legacy command name)
+ *   6. newest Cursor binary downloaded by Zed's ACP Registry
  *
  * @param {{ env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, home?: string }} [options]
  * @returns {{ path: string, source: string } | null}
@@ -192,13 +194,22 @@ export function discoverCursorBinary({
   const explicit = env.CURSOR_AGENT_BIN?.trim();
   if (explicit) return { path: explicit, source: 'CURSOR_AGENT_BIN' };
 
-  const fromPath = findOnPath('cursor-agent', env, platform);
-  if (fromPath) return { path: fromPath, source: 'PATH' };
+  for (const command of ['agent', 'cursor-agent']) {
+    const fromPath = findOnPath(command, env, platform);
+    if (fromPath) return { path: fromPath, source: 'PATH' };
+  }
 
   const localBinNames =
     platform === 'win32'
-      ? ['cursor-agent.cmd', 'cursor-agent.exe', 'cursor-agent']
-      : ['cursor-agent'];
+      ? [
+          'agent.cmd',
+          'agent.exe',
+          'agent',
+          'cursor-agent.cmd',
+          'cursor-agent.exe',
+          'cursor-agent',
+        ]
+      : ['agent', 'cursor-agent'];
   for (const binaryName of localBinNames) {
     const localBin = join(home, '.local', 'bin', binaryName);
     if (isExecutableFile(localBin, platform)) {

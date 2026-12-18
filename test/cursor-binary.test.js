@@ -104,6 +104,62 @@ test('discoverCursorBinary prefers explicit override, then PATH, local bin, and 
   }
 });
 
+test('discoverCursorBinary supports both agent (primary) and cursor-agent (legacy)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cursor-acp-usage-agent-name-'));
+  try {
+    const home = join(dir, 'home');
+    const pathDir = join(dir, 'path-bin');
+    const agentBinary = writeExecutable(join(pathDir, 'agent'));
+    const legacyBinary = writeExecutable(join(pathDir, 'cursor-agent'));
+
+    assert.deepEqual(
+      discoverCursorBinary({
+        env: { HOME: home, PATH: pathDir },
+        platform: 'linux',
+        home,
+      }),
+      { path: agentBinary, source: 'PATH' },
+    );
+
+    rmSync(agentBinary);
+    assert.deepEqual(
+      discoverCursorBinary({
+        env: { HOME: home, PATH: pathDir },
+        platform: 'linux',
+        home,
+      }),
+      { path: legacyBinary, source: 'PATH' },
+    );
+
+    rmSync(pathDir, { recursive: true, force: true });
+    const localAgent = writeExecutable(join(home, '.local', 'bin', 'agent'));
+    const localLegacy = writeExecutable(
+      join(home, '.local', 'bin', 'cursor-agent'),
+    );
+
+    assert.deepEqual(
+      discoverCursorBinary({
+        env: { HOME: home, PATH: '' },
+        platform: 'linux',
+        home,
+      }),
+      { path: localAgent, source: '~/.local/bin' },
+    );
+
+    rmSync(localAgent);
+    assert.deepEqual(
+      discoverCursorBinary({
+        env: { HOME: home, PATH: '' },
+        platform: 'linux',
+        home,
+      }),
+      { path: localLegacy, source: '~/.local/bin' },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('findZedRegistryCursor supports XDG_DATA_HOME, macOS, and Windows layouts', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cursor-acp-usage-zed-paths-'));
   try {
